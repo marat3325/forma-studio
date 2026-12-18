@@ -5,6 +5,25 @@ import { period, beats, pitch, falling } from '../src/gravity.js'
 import { delaySeconds, tapeSpeed, wire, syncMix, sources } from '../src/mix.js'
 import { makeRecord } from '../src/tape.js'
 import { initialState, Transport } from '../src/audio.js'
+import { resolution } from '../src/resolution.js'
+
+const sizes = []
+const quality = resolution({ setDrawingBufferSize: (w, h, ratio) => sizes.push([w, h, ratio]) })
+quality.resize(1440, 900, 1)
+quality.update(0, false)
+quality.update(0.09, false)
+quality.update(1 / 60, false)
+assert.deepEqual(sizes, [[1440, 900, 1]], 'One dropped frame must not resize the buffer')
+for (let i = 0; i < 20; i++) quality.update(0.044, false)
+assert.ok(sizes.at(-1)[2] < 1)
+assert.ok(sizes.length <= 4)
+quality.update(0.02, true)
+assert.equal(sizes.at(-1)[2], 1, 'Restore native detail once motion stops')
+quality.resize(3840, 2160, 2)
+quality.update(0, true)
+assert.ok(3840 * 2160 * sizes.at(-1)[2] ** 2 <= 2250001)
+console.log('Adaptive resolution, recovery and 4K pixel budget passed.')
+
 for (const tempo of [60, 88, 120, 138, 180]) {
   const step = 15 / tempo
   for (let i = 0; i < 4; i++) {

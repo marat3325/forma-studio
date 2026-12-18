@@ -6,10 +6,11 @@ import * as art from '../src/printing.js'
 
 // Exercise the production camera, mesh geometry, pick ray and pointer logic without a GPU.
 let camera, root, frame, world
+let frames = 0
 class TestRenderer {
-  setPixelRatio() {}
-  setSize() {}
+  setDrawingBufferSize() {}
   render(scene, cam) {
+    frames++
     world = scene
     camera = cam
     root = scene.children[0]
@@ -217,4 +218,11 @@ if (!state.view) {
     'All scenes, 24 keyboard hits, 6 new dials, virtual cables and reduced-motion return passed.',
   )
 }
+frame(60000)
+const idleCount = frames
+frame(61000)
+assert.equal(frames, idleCount, 'A settled silent instrument should not redraw')
+state.playing = true
+frame(61016)
+assert.equal(frames, idleCount + 1, 'Playback must wake the renderer')
 dispose()

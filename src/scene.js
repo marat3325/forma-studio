@@ -4,6 +4,7 @@ import { keys, instruments } from './audio.js'
 import { noteName } from './gravity.js'
 import { tour } from './tour.js'
 import { makeInstrument } from './instrument.js'
+import { resolution } from './resolution.js'
 
 const clamp = (n, lo = 0, hi = 1) => Math.max(lo, Math.min(hi, n))
 const mix = (a, b, p) => a + (b - a) * p
@@ -23,7 +24,7 @@ const anatomy = [
 ]
 const between = (a, b, s) => a.map((v, i) => mix(v, b[i], s))
 
-export function mountScene(canvas, read, action) {
+export function mountScene(canvas, read, action, sampleAudio) {
   const context = canvas.getContext('webgl2', {
     alpha: true,
     antialias: true,
@@ -31,8 +32,12 @@ export function mountScene(canvas, read, action) {
   })
   if (!context) return null
   const renderer = new T.WebGLRenderer({ canvas, context, antialias: true, alpha: true })
+  const quality = resolution(renderer)
   const camera = new T.PerspectiveCamera(30, 1, 0.1, 80)
   const world = new T.Scene()
+  // Hidden instruments can have hundreds of descendants. Only update
+  // the visible roots below, before rendering and testing intersections.
+  world.matrixWorldAutoUpdate = false
   const machine = makeInstrument()
   world.add(machine.root)
   const show = tour(world, machine)
@@ -130,10 +135,7 @@ export function mountScene(canvas, read, action) {
     w = box.width
     h = box.height
     mobile = narrow.matches
-    renderer.setPixelRatio(
-      Math.min(Math.max(devicePixelRatio, 1.42), 2, 2250 / w, Math.sqrt(3450000 / (w * h))),
-    )
-    renderer.setSize(w, h, false)
+    quality.resize(w, h, devicePixelRatio)
     last = 0
   })
   resizer.observe(canvas)
@@ -144,6 +146,11 @@ export function mountScene(canvas, read, action) {
   let previousSection = -1,
     lastChange = -1,
     lastState,
+    lastPatch,
+    hoverEvent,
+    settled = false,
+    ambientTime = 0,
+    picksDirty = true,
     previousHover = null,
     previousFrame = -1
   function project() {
@@ -161,32 +168,38 @@ export function mountScene(canvas, read, action) {
     raf = requestAnimationFrame(frame)
     const state = read()
     const t = timestamp / 1000
-    if (!w || state.studio) return
+    if (!w || !h || state.studio) return
+    if (hoverEvent && !drag) {
+      hover(hoverEvent)
+      hoverEvent = null
+    }
     const dt = t - last,
       first = last === 0
     if (dt < 0.006 && !drag) return
     const moving = lastScroll !== state.progress
     const jump = Math.abs(lastScroll - state.progress) > 1.25
-    if (moving || state !== lastState || drag || first) {
+    if (moving || state !== lastState || state.patch !== lastPatch || drag || first) {
       lastChange = t
       lastState = state
+      lastPatch = state.patch
     }
-    // A stationary instrument has no reason to redraw its metal at monitor refresh.
     const silent =
       !state.playing && !state.wavePlaying && !state.gravityPlaying && !state.tapePlaying
-    const still = reduce.matches || state.section >= 2 || state.view !== 0
-    if (!moving && silent && !drag && still && t - lastChange > 1.6 && dt < 0.11) return
-    if (
-      reduce.matches &&
-      !first &&
-      !drag &&
+    // Let the cable, meters and temporary knob readouts finish, then
+    // draw one crisp final frame. No GPU work until the next interaction.
+    const idle =
       silent &&
-      t - lastChange > 0.15 &&
-      lastScroll === state.progress &&
-      dt < 0.08
-    )
-      return
-    const follow = first || reduce.matches || jump ? 1 : 1 - Math.exp(-Math.min(dt, 0.08) * 12)
+      !drag &&
+      t - lastChange > 0.85 &&
+      (reduce.matches || t - start > 1.65) &&
+      !(state.adjusted > 0 && t - state.adjustedAt < 1.6)
+    if (idle && settled) return
+    quality.update(first || settled ? 0 : dt, idle)
+    settled = idle
+    sampleAudio?.(state)
+    ambientTime += Math.min(dt, 0.08)
+    const follow =
+      first || idle || reduce.matches || jump ? 1 : 1 - Math.exp(-Math.min(dt, 0.08) * 12)
     last = t
     lastScroll = state.progress
     const p = ease((state.progress - 0.02) / 0.94)
@@ -212,19 +225,19 @@ export function mountScene(canvas, read, action) {
         drag = null
       }
     }
+    rotationX = mix(rotationX, dx, drag ? 1 : follow)
+    rotationY = mix(rotationY, dy, drag ? 1 : follow)
     const free = 1 - ease(Math.abs(rotationX) * 1.8 + Math.abs(rotationY) * 1.6)
     const intro = reduce.matches ? 0 : Math.exp(-Math.max(0, t - start) * 3.7)
     const ambient = reduce.matches || state.view !== 0 ? 0 : (1 - p) * free
     const tilt = ambient * 0.02
-    target[0] += tilt * (Math.cos(t * 0.58) + cursorY) - intro * 0.105
-    target[1] += tilt * (Math.sin(t * 0.48) + cursorX) + intro * 0.26
+    target[0] += tilt * (Math.cos(ambientTime * 0.58) + cursorY) - intro * 0.105
+    target[1] += tilt * (Math.sin(ambientTime * 0.48) + cursorX) + intro * 0.26
     target[2] -= intro * 0.09
     pose = between(pose, target, follow)
     reveal = mix(reveal, state.mode === 2 ? 1 : 0, follow)
-    rotationX = mix(rotationX, dx, drag ? 1 : follow)
-    rotationY = mix(rotationY, dy, drag ? 1 : follow)
     machine.root.rotation.set(pose[0] + rotationX, pose[1] + rotationY, pose[2], 'ZXY')
-    machine.root.position.y = 0.024 * ambient * Math.sin(t * 0.9)
+    machine.root.position.y = 0.024 * ambient * Math.sin(ambientTime * 0.9)
     // Frame the object independently of aspect ratio and keep its vanishing point local.
     x = mobile ? w * 0.5 : mix(mix(w * 0.68, w * 0.326, p), w * 0.682, q)
     y = mobile ? h * 0.322 : h * 0.495
@@ -248,7 +261,6 @@ export function mountScene(canvas, read, action) {
     size = layout.size
     camera.fov = (2 * Math.atan((h * 9.65) / (size * 44)) * 180) / Math.PI
     camera.setViewOffset(w, h, w / 2 - x, h / 2 - y, w, h)
-    camera.updateProjectionMatrix()
     if (machine.root.visible)
       machine.update(
         t,
@@ -268,7 +280,9 @@ export function mountScene(canvas, read, action) {
       size / 1000 +
       ')'
     shadow.style.opacity = String((0.86 - spread * 0.42) * (1 - macro))
+    for (const root of world.children) if (root.visible) root.updateMatrixWorld()
     renderer.render(world, camera)
+    picksDirty = true
     if (state.section <= 2) state.projectPads = project
     if (previousSection !== state.section || previousFrame !== state.progress) {
       if (!drag) hint()
@@ -284,18 +298,25 @@ export function mountScene(canvas, read, action) {
     const r = canvas.getBoundingClientRect()
     const mx = event.clientX - r.left,
       my = event.clientY - r.top
-    if (mx < x - size * 0.6 || my > y + size * 0.6) return
+    if (mx < x - size * 0.65 || my > y + size * 0.65) return
+    // The long orange cable extends past the top and right of Pulse.
+    if (lastScroll >= 3 && (mx > x + size * 0.65 || my < y - size * 0.65)) return
     pointer.set((mx / w) * 2 - 1, 1 - (my / h) * 2)
     ray.setFromCamera(pointer, camera)
-    picks.length = 0
-    world.traverseVisible((obj) => {
-      if (obj.isMesh && obj.userData.action !== 'meter' && obj.userData.action !== 'trace')
+    if (picksDirty) {
+      picks.length = 0
+      world.traverseVisible((obj) => {
+        if (!obj.isMesh || obj.userData.action === 'meter' || obj.userData.action === 'trace')
+          return
         picks.push(obj)
-    })
+      })
+      picksDirty = false
+    }
     return ray.intersectObjects(picks, false)[0]?.object
   }
   function down(e) {
     if (!e.isPrimary || e.button !== 0) return
+    hoverEvent = null
     const object = hit(e)
     if (!object) return
     const item = object.userData
@@ -325,23 +346,27 @@ export function mountScene(canvas, read, action) {
     canvas.setPointerCapture(e.pointerId)
     canvas.style.cursor = item.action === 'knob' ? 'ns-resize' : 'grabbing'
   }
+  function hover(e) {
+    if (!reduce.matches && view === 0 && lastScroll < 0.96) lastChange = performance.now() / 1000
+    const obj = hit(e)
+    hint(obj?.userData, e)
+    if (obj === previousHover) return
+    previousHover = obj
+    canvas.style.cursor = !obj
+      ? 'default'
+      : ['knob', 'age', 'dial'].includes(obj.userData.action)
+        ? 'ns-resize'
+        : machine.controls.includes(obj) || obj.userData.action
+          ? 'pointer'
+          : 'grab'
+  }
   function move(e) {
     if (!e.isPrimary) return
     cursorX = clamp(e.clientX / w) * 2 - 1
     cursorY = clamp(e.clientY / h) * 2 - 1
     if (!drag) {
-      if (e.pointerType === 'touch') return
-      const obj = hit(e)
-      hint(obj?.userData, e)
-      if (obj === previousHover) return
-      previousHover = obj
-      canvas.style.cursor = !obj
-        ? 'default'
-        : ['knob', 'age', 'dial'].includes(obj.userData.action)
-          ? 'ns-resize'
-          : machine.controls.includes(obj) || obj.userData.action
-            ? 'pointer'
-            : 'grab'
+      // One pick per frame. Keep drag gestures and keyboard glissandos synchronous.
+      if (e.pointerType !== 'touch') hoverEvent = e
       return
     }
     const u = e.clientX - drag.x,
@@ -385,8 +410,10 @@ export function mountScene(canvas, read, action) {
   }
   function end(e) {
     if (!drag) return
-    if (drag.item.action === 'cable') machine.bend(null)
-    else if (e.type === 'pointerup' && !drag.moved) {
+    if (drag.item.action === 'cable') {
+      machine.bend(null)
+      lastChange = performance.now() / 1000
+    } else if (e.type === 'pointerup' && !drag.moved) {
       const { action: type, id } = drag.item
       if (type === 'contact') action('pad', id)
       else if (type === 'reel') action(id < 0 ? 'rew' : 'ff')
@@ -410,6 +437,7 @@ export function mountScene(canvas, read, action) {
     pointerup: end,
     pointercancel: end,
     pointerleave: () => {
+      hoverEvent = null
       if (!drag) hint()
     },
     dblclick: reset,

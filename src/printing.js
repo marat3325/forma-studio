@@ -12,7 +12,8 @@ export function print(w, h, draw, scale = 2) {
   const canvas = document.createElement('canvas')
   canvas.width = w * scale
   canvas.height = h * scale
-  const ctx = canvas.getContext('2d')
+  // These canvases are read back into WebGL textures, never composited as UI.
+  const ctx = canvas.getContext('2d', { willReadFrequently: true })
   ctx.scale(scale, scale)
   draw(ctx)
   const texture = new T.CanvasTexture(canvas)

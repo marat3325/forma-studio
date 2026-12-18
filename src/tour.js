@@ -43,35 +43,35 @@ export function tour(world, machine) {
   ]
   // Prepare one instrument per idle slot. Navigation may always build it first.
   function prepare(renderer, camera) {
-    if (typeof requestIdleCallback === 'undefined' || !renderer.compileAsync) return () => {}
+    if (typeof requestIdleCallback === 'undefined') return () => {}
+    const parallel = renderer.extensions.has('KHR_parallel_shader_compile')
     let callback,
       timer,
       id = 1,
       closed = false
     function enqueue() {
       if (closed || id >= builders.length) return
-      callback = requestIdleCallback(
-        async (budget) => {
-          if (closed) return
-          if (budget.timeRemaining() < 5 && !budget.didTimeout) {
-            enqueue()
-            return
-          }
-          const n = id++
-          if (!exhibits[ids[n]]) {
-            const { root } = unit(n)
-            // Compiling the off-stage group also warms its material variants.
+      callback = requestIdleCallback(async (budget) => {
+        if (closed) return
+        if (budget.timeRemaining() < 10) {
+          enqueue()
+          return
+        }
+        const n = id++
+        if (!exhibits[ids[n]]) {
+          const { root } = unit(n)
+          // Compiling the off-stage group also warms its material variants.
+          if (parallel) {
             root.visible = true
             const ready = renderer.compileAsync(root, camera, world)
             root.visible = false
             await ready
           }
-          if (!closed) timer = setTimeout(enqueue, 110)
-        },
-        { timeout: 900 },
-      )
+        }
+        if (!closed) timer = setTimeout(enqueue, 320)
+      })
     }
-    timer = setTimeout(enqueue, 440)
+    timer = setTimeout(enqueue, 850)
     return () => {
       closed = true
       clearTimeout(timer)

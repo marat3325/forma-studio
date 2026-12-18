@@ -421,16 +421,14 @@ export default function App() {
     window.addEventListener('pointerdown', outside)
     const release = mountScene(
       canvas.current,
-      () => {
-        const s = live.current
-        if (s.studio) return s
+      () => live.current,
+      action,
+      (s) => {
         s.trace = audio.current.sample()
         if (s.section === 3 || s.section === 9) s.tapeTrace = audio.current.tape?.sample()
-        live.current.tapeClock = audio.current.tape?.position ?? 0
-        live.current.gravityStep = audio.current.phase
-        return live.current
+        s.tapeClock = audio.current.tape?.position ?? 0
+        s.gravityStep = audio.current.phase
       },
-      action,
     )
     if (!release) setFallback(true)
     function keydown(e) {

@@ -8,12 +8,13 @@ export function slabGeometry(w, h, d, r, edge) {
     uvs = [],
     indices = []
   r = Math.min(r, w * 0.499, h * 0.499)
-  const small = Math.min(w, h) < 0.16
-  const count = small ? 3 : r <= 0.06 ? 5 : 9,
-    steps = small ? 2 : 4,
+  // Subdivide by the actual curve size. A pin on the circuit board
+  // needs far fewer vertices than a full-width chassis.
+  const bevel = Math.min(edge, d * 0.49, r * 0.98)
+  const count = r < 0.018 ? 1 : r < 0.045 ? 2 : r <= 0.08 ? 4 : r < 0.16 ? 6 : 9,
+    steps = bevel < 0.013 ? 1 : bevel < 0.03 ? 2 : bevel < 0.07 ? 3 : 4,
     lastRing = steps * 2 + 1,
     ring = (count + 1) * 4
-  const bevel = Math.min(edge, d * 0.49, r * 0.98)
   for (let side = 0; side < 2; side++) {
     for (let k = 0; k <= steps; k++) {
       const a = ((k / steps + side - 1) * Math.PI) / 2
@@ -195,7 +196,7 @@ export function slab(parent, mat, x, y, z, w, h, d, radius = 0.09, edge = 0.018)
 }
 
 export function cylinder(parent, mat, x, y, z, radius, height, slices = 48) {
-  if (slices === 48 && radius < 0.2) slices = radius < 0.07 ? 12 : 24
+  if (slices === 48 && radius < 0.4) slices = radius < 0.07 ? 12 : radius < 0.2 ? 20 : 32
   const geo = new T.CylinderGeometry(radius, radius, height, slices)
   geo.rotateX(Math.PI / 2)
   return part(parent, geo, mat, x, y, z)

@@ -57,21 +57,21 @@ export function panel(parent, x, y, z, w, h, d, base, draw, rad = 0.13, finish =
 export function ring(parent, mat, x, y, z, r, tube, segments = 48) {
   return part(
     parent,
-    new T.TorusGeometry(r, tube, tube < 0.03 ? 6 : 9, r < 0.16 ? 18 : r < 0.4 ? 32 : segments),
+    new T.TorusGeometry(r, tube, tube < 0.03 ? 5 : 8, r < 0.16 ? 16 : r < 0.4 ? 28 : segments),
     mat,
     x,
     y,
     z,
   )
 }
-export function route(parent, mat, points, r, steps = 60) {
+export function route(parent, mat, points, r, steps = 40) {
   return part(
     parent,
     new T.TubeGeometry(
       new T.CatmullRomCurve3(points.map((a) => new T.Vector3(...a))),
       steps,
       r,
-      10,
+      r < 0.05 ? 6 : 10,
       false,
     ),
     mat,

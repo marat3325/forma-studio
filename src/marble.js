@@ -180,14 +180,14 @@ export function makeGravity() {
     slab(hammer, welder, 0, 0.104, 0, 1.41, 0.112, 0.86, 0.052)
     slab(hammer, light, 0, 0.165, 0, 1.3, 0.033, 0.67, 0.015)
     control(hammer, 'gate', i)
-    const ball = part(root, new T.SphereGeometry(0.183, 28, 19), steel)
+    const ball = part(root, new T.SphereGeometry(0.183, 20, 14), steel)
     control(ball, 'gate', i)
     const gate = dial(root, x, -0.58, 1.21, 0.29, 'gate', i)
     lanes.push({ x, ball, gate, fork, hammer, spring })
     gears.push(cog(root, x, 0.02, -0.78, 0.621, 24, welder, steel))
     gears.push(cog(root, x + 0.32, -0.92, -0.74, 0.267, 12, steel, body))
   }
-  const bearings = new T.InstancedMesh(new T.SphereGeometry(0.101, 12, 9), steel, 208)
+  const bearings = new T.InstancedMesh(new T.SphereGeometry(0.101, 10, 7), steel, 208)
   bearings.frustumCulled = false
   bearings.raycast = () => {}
   root.add(bearings)
